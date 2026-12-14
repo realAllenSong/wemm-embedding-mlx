@@ -70,7 +70,7 @@ and keeps it in its own environment.
 ## Use
 
 ```bash
-wemm-mlx find "the pricing page with three plans" --in ~/Pictures/Screenshots
+wemm-mlx find "the pricing page with three plans" --in ~/Pictures/Screenshots --in ~/Desktop
 wemm-mlx find "where the revenue chart appears" --in ~/Movies --kind video --top 5
 wemm-mlx find "收据上的总金额" --in ~/Downloads --json          # JSON for scripts and agents
 wemm-mlx index ~/Pictures/Screenshots                         # build the index ahead of time
@@ -233,7 +233,8 @@ and one model covers text, images and video. This repository has not benchmarked
 Python. 1024 dimensions, unit length; `dimension=64…512` gives shorter Matryoshka vectors.
 
 **Uninstall?** `pip uninstall wemm-embedding-mlx`, then delete `~/.cache/wemm-mlx` (indexes) and the model in
-`~/.cache/huggingface`.
+`~/.cache/huggingface`. To keep everything in one folder, set `WEMM_MLX_HOME` (indexes) and `WEMM_MLX_MODELS`
+(downloaded weights) before the first run.
 
 ## Build from source
 

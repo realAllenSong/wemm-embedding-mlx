@@ -14,6 +14,8 @@ First release.
   index. On 325 real screenshots, 98.5% of 130 en+zh queries find their picture in the top 5 (local OCR +
   Qwen3-Embedding-0.6B: 70.8%); on 99 video windows, 87.5% of 48 queries find the right one in the top 3
   (transcript + Qwen3-Embedding-0.6B: 68.8%).
+- `--in` can be repeated to search several folders with one model load; `WEMM_MLX_MODELS` keeps downloaded weights
+  in a folder of their own.
 - **MCP server** (`wemm-mlx mcp`) with `find_media`, `index_folder` and `rank_media`; works with MCP SDK 1.x and 2.x.
 - **Found while porting:** mlx-lm's gated-delta layers run their fused Metal kernel only in eval mode; without
   `.eval()` a 1280 px screenshot took 2.5 s instead of 0.45 s.

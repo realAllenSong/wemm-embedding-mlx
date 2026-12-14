@@ -63,7 +63,7 @@ wemm-mlx download            # 只下一次，1.6 GB
 ## 用法
 
 ```bash
-wemm-mlx find "三档价格的定价页" --in ~/Pictures/Screenshots
+wemm-mlx find "三档价格的定价页" --in ~/Pictures/Screenshots --in ~/Desktop
 wemm-mlx find "出现地区营收柱状图的地方" --in ~/Movies --kind video --top 5
 wemm-mlx find "收据上的总金额" --in ~/Downloads --json            # 给脚本和 agent 用的 JSON
 wemm-mlx index ~/Pictures/Screenshots                           # 提前建好索引
@@ -207,7 +207,7 @@ gated-delta 层会退回逐 token 循环，长输入慢大约 5 倍。
 **向量能放进自己的数据库吗？** 能：`wemm-mlx embed --out vecs.npy`，或者在 Python 里 `model.embed(...)`。1024 维单位向量；
 `dimension=64…512` 得到更短的 Matryoshka 向量。
 
-**怎么卸载？** `pip uninstall wemm-embedding-mlx`，再删掉 `~/.cache/wemm-mlx`（索引）和 `~/.cache/huggingface` 里的模型。
+**怎么卸载？** `pip uninstall wemm-embedding-mlx`，再删掉 `~/.cache/wemm-mlx`（索引）和 `~/.cache/huggingface` 里的模型。想把这些都放在一个文件夹里，第一次运行前设好 `WEMM_MLX_HOME`（索引）和 `WEMM_MLX_MODELS`（下载的权重）。
 
 ## 从源码构建
 

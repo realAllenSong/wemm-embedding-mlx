@@ -55,18 +55,22 @@ def cmd_find(a) -> int:
     from .search import SearchError, find
     if not 1 <= a.top <= 100:
         return _err("bad_args", "--top must be between 1 and 100", a.json)
-    try:
-        res = find(a.query or "", a.folder, kinds=_kinds(a.kind), top=a.top, update=not a.no_update, model=a.model,
-                   progress=_progress(a.json or a.quiet))
+    parts = []
+    try:  # several --in folders: one model load, results merged by score
+        for folder in a.folder:
+            parts.append(find(a.query or "", folder, kinds=_kinds(a.kind), top=a.top, update=not a.no_update,
+                              model=a.model, progress=_progress(a.json or a.quiet)))
     except SearchError as e:
         return _err(e.code, e.detail, a.json)
+    results = sorted((r for p in parts for r in p["results"]), key=lambda r: -r["score"])[:a.top]
+    res = {"index": parts[0]["index"] if len(parts) == 1 else [p["index"] for p in parts], "results": results}
     if a.json:
         print(json.dumps({"ok": True, **res}, ensure_ascii=False))
         return 0
-    info = res["index"]
-    if "embedded" in info and not a.quiet:
-        print(f"index: {info['rows']} items ({info['embedded']} new, {len(info['failed'])} failed, "
-              f"{info['seconds']} s)", file=sys.stderr)
+    for info in (p["index"] for p in parts):
+        if "embedded" in info and not a.quiet:
+            print(f"index: {info['rows']} items ({info['embedded']} new, {len(info['failed'])} failed, "
+                  f"{info['seconds']} s)", file=sys.stderr)
     for r in res["results"]:
         where = f"  {_ts(r['start'])}-{_ts(r['end'])}" if r["kind"] == "video" else ""
         print(f"{r['score']:.3f}  {_show(r['path'])}{where}")
@@ -143,7 +147,8 @@ def parser() -> argparse.ArgumentParser:
 
     f = sub.add_parser("find", help="find images and video moments in a folder by description")
     f.add_argument("query", nargs="?", default="", help="what you are looking for, in any language")
-    f.add_argument("--in", dest="folder", required=True, help="folder to search (read only; indexed on first use)")
+    f.add_argument("--in", dest="folder", required=True, action="append",
+                   help="folder to search (read only; indexed on first use); repeat for several folders")
     f.add_argument("--kind", choices=("all", "image", "video"), default="all")
     f.add_argument("--top", type=int, default=10)
     f.add_argument("--no-update", action="store_true", help="search the existing index without looking for new files")

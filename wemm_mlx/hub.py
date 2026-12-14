@@ -3,7 +3,8 @@
 ``resolve(None)`` picks, in order: ``$WEMM_MODEL`` (a folder or a Hugging Face repo id), the converted MLX weights
 (``Oulasong/WeMM-Embedding-Omni-0.9B-MLX``, 1.7 GB, audio tower removed), and finally Tencent's original repo
 (three files, 1.9 GB; the loader reads it directly). Downloads go through ``huggingface_hub`` and its cache, so
-``HF_ENDPOINT``, ``HF_HOME`` and proxy settings apply as usual.
+``HF_ENDPOINT``, ``HF_HOME`` and proxy settings apply as usual. ``$WEMM_MLX_MODELS`` puts the downloads in a folder of
+their own instead (an app that bundles this package can then remove them with the rest of its data).
 """
 from __future__ import annotations
 
@@ -19,10 +20,12 @@ VARIANTS = {"bf16": MLX_REPO, "8bit": MLX_REPO + "-8bit", "4bit": MLX_REPO + "-4
 
 def _download(repo: str, original: bool) -> Path:
     from huggingface_hub import snapshot_download
+    cache = os.environ.get("WEMM_MLX_MODELS") or None
     if original or repo == ORIGINAL_REPO:
         return Path(snapshot_download(repo, revision=ORIGINAL_REVISION if repo == ORIGINAL_REPO else None,
-                                      allow_patterns=ORIGINAL_FILES))
-    return Path(snapshot_download(repo, allow_patterns=["*.json", "*.safetensors", "LICENSE", "NOTICE", "README.md"]))
+                                      allow_patterns=ORIGINAL_FILES, cache_dir=cache))
+    return Path(snapshot_download(repo, allow_patterns=["*.json", "*.safetensors", "LICENSE", "NOTICE", "README.md"],
+                                  cache_dir=cache))
 
 
 def resolve(spec: str | None = None, original: bool = False) -> Path:
