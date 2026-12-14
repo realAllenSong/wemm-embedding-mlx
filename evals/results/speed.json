@@ -1,0 +1,38 @@
+{
+  "machine": "arm64",
+  "chip": "Apple M3 Max",
+  "mlx": "0.32.5",
+  "date": "2026-12-14",
+  "runs": {
+    "bf16": {
+      "load_s": 1.29,
+      "query_ms": 15.4,
+      "image_1280_s": 0.342,
+      "image_tokens": 1006,
+      "window_10s_s": 0.273,
+      "window_tokens": 946,
+      "peak_gb": 2.45,
+      "weights_gb": 1.59
+    },
+    "8bit": {
+      "load_s": 0.45,
+      "query_ms": 10.1,
+      "image_1280_s": 0.327,
+      "image_tokens": 1006,
+      "window_10s_s": 0.27,
+      "window_tokens": 946,
+      "peak_gb": 2.12,
+      "weights_gb": 1.15
+    },
+    "4bit": {
+      "load_s": 0.43,
+      "query_ms": 10.5,
+      "image_1280_s": 0.338,
+      "image_tokens": 1006,
+      "window_10s_s": 0.256,
+      "window_tokens": 946,
+      "peak_gb": 1.95,
+      "weights_gb": 0.92
+    }
+  }
+}

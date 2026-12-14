@@ -1,0 +1,49 @@
+WeMM-Embedding MLX
+Copyright (C) 2026 Zhiyuan Song <https://github.com/realAllenSong>
+
+Licensed under the Apache License, Version 2.0 (LICENSE).
+
+This repository runs Tencent WeMM-Embedding-Omni on Apple MLX. It contains no model weights.
+
+------------------------------------------------------------------------------------------------
+WeMM-Embedding-Omni (the model this port runs)
+------------------------------------------------------------------------------------------------
+Tencent is pleased to support the community by making WeMM-Embedding-Omni available.
+Copyright (C) 2026 Tencent. All rights reserved.
+Licensed under the Apache License, Version 2.0.
+https://huggingface.co/tencent/WeMM-Embedding-Omni-0.9B · https://github.com/Tencent/WeMM-Embedding
+
+WeMM-Embedding-Omni-0.9B builds on Qwen/Qwen3.5-0.8B (Copyright 2026 Alibaba Cloud, Apache-2.0) and
+openai/whisper-small (the audio tower, which this port does not use), as listed in Tencent's LICENSE.
+
+Changed files (Apache-2.0, section 4(b)): wemm_mlx/model.py, preprocess.py, search.py, convert.py,
+hub.py, cli.py and mcp_server.py were written for this port. model.py and preprocess.py re-implement in
+MLX/NumPy the embedding path and the text/image/video input processing of Tencent's Transformers code
+(modeling_wemm_embedding.py, processing_wemm_embedding.py, revision 027287f5); tools/upstream.py and
+tools/make_ref.py run that upstream code only to produce the parity fixture in tests/.
+
+Converted weights made with wemm_mlx/convert.py (for example huggingface.co/Oulasong/
+WeMM-Embedding-Omni-0.9B-MLX) are a Derivative Work of WeMM-Embedding-Omni: the audio tower is
+removed, tensors are renamed to MLX parameter paths, convolution kernels are transposed, and the
+8-bit and 4-bit variants quantize the language model's linear layers. These modifications are not
+endorsed by Tencent.
+
+------------------------------------------------------------------------------------------------
+mlx-vlm (wemm_mlx/vision.py)
+------------------------------------------------------------------------------------------------
+wemm_mlx/vision.py is the Qwen3-VL vision tower from mlx-vlm 0.8.4 (mlx_vlm/models/qwen3_vl/
+vision.py), MIT License, Copyright (c) 2025 Prince Canuma. Only its package-relative imports were
+replaced. Full licence text: wemm_mlx/LICENSE-mlx-vlm.
+
+The language model layers come from mlx-lm (MIT, Copyright © 2023 Apple Inc.), used as a dependency.
+
+------------------------------------------------------------------------------------------------
+Attribution
+------------------------------------------------------------------------------------------------
+If you redistribute this port or weights converted with it, keep this NOTICE (Apache-2.0, section
+4(d)). A credit line is appreciated:
+
+    MLX port of WeMM-Embedding-Omni by realAllenSong
+    (https://github.com/realAllenSong/wemm-embedding-mlx)
+
+Questions: song@entropinia.com.
