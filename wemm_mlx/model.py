@@ -1,5 +1,6 @@
 """WeMM-Embedding-Omni (dense) on MLX without mlx-vlm: mlx-lm's Qwen3.5 text layers + the vendored Qwen3-VL vision
-tower + interleaved M-RoPE for vision tokens. Text, image and video-frame inputs; the audio tower is not ported.
+tower + the Whisper/Q-Former audio tower (whisper.py) + interleaved M-RoPE for vision tokens. Text, image, video,
+audio, video with its soundtrack, and any mix of them in one input.
 
     m = WeMMEmbedding.load(model_dir)
     v = m.embed(**inputs)        # inputs from preprocess.Preprocessor; returns an L2-normalised float32 vector
@@ -15,6 +16,7 @@ import mlx.nn as nn
 import numpy as np
 
 from .vision import VisionConfig, VisionModel
+from .whisper import AudioEncoder
 
 
 def rope_index(input_ids: np.ndarray, grids: list[tuple[int, int, int]], vision_ids: set[int], merge: int = 2) -> np.ndarray:
@@ -70,17 +72,19 @@ class MRoPE:
 
 
 class WeMMEmbedding:
-    def __init__(self, text, vision, config: dict, rope: MRoPE):
-        self.text, self.vision, self.config, self.rope = text, vision, config, rope
+    def __init__(self, text, vision, config: dict, rope: MRoPE, audio=None):
+        self.text, self.vision, self.config, self.rope, self.audio = text, vision, config, rope, audio
         self.image_id, self.video_id = config["image_token_id"], config["video_token_id"]
+        self.audio_id = config.get("audio_token_id")
         self.embedding_id = config.get("embedding_token_id")
         inf = config.get("embedding_inference", {})
         self.output_dim = int(inf.get("embedding_dimension", config["text_config"]["hidden_size"]))
 
     @classmethod
     def load(cls, path: str | Path, dtype=mx.bfloat16, memory_gb: float | None = None) -> "WeMMEmbedding":
-        """Load either the original Tencent checkpoint (``model.*`` keys, audio tower ignored) or a folder written by
-        ``wemm_mlx.convert`` (``text.*`` / ``vision.*`` keys, optionally quantized; see ``config["mlx"]``)."""
+        """Load either the original Tencent checkpoint (``model.*`` keys) or a folder written by ``wemm_mlx.convert``
+        (``text.*`` / ``vision.*`` / ``audio.*`` keys, optionally quantized; see ``config["mlx"]``). Folders converted
+        by 0.1 have no audio tower: they still load, and audio inputs raise a clear error."""
         from mlx_lm.models import qwen3_5 as lm
         if memory_gb:
             mx.set_memory_limit(int(memory_gb * 1024 ** 3))
@@ -104,12 +108,24 @@ class WeMMEmbedding:
                             class_predicate=lambda p, m: isinstance(m, nn.Linear) and f"text.{p}.scales" in w)
             tw = {k[5:]: v for k, v in w.items() if k.startswith("text.")}
             vw = {k[7:]: v for k, v in w.items() if k.startswith("vision.")}
+            aw = {k[6:]: v for k, v in w.items() if k.startswith("audio.")}
             tw = dict(cast(tw))
         else:                                           # original checkpoint: HF names, conv weights in torch layout
             vw = vision.sanitize({k[len("model.visual."):]: v for k, v in w.items() if k.startswith("model.visual.")})
             tw = dict(cast(text.sanitize({k: v for k, v in w.items() if k.startswith("model.language_model.")})))
+            aw = AudioEncoder.sanitize({k[len("model.audio."):]: v for k, v in w.items() if k.startswith("model.audio.")})
         text.load_weights(list(tw.items()), strict=False)
         vision.load_weights(cast(vw), strict=True)
+        audio = None
+        if aw and "audio_config" in cfg:
+            # The audio tower always computes in float32 (its 108 M bf16 weights are upcast, +0.2 GB). In bf16 its
+            # 12 Whisper layers build up activation outliers (|x| > 400 from layer 6 on) and the tower's output drifts
+            # to cos 0.999 of float32, which costs the final embedding up to 0.004 cosine; in float32 a bf16 model's
+            # audio embeddings land as close to upstream fp32 as its text and image embeddings do.
+            audio = AudioEncoder(cfg["audio_config"])
+            audio.load_weights([(k, v.astype(mx.float32)) for k, v in aw.items()], strict=True)
+            mx.eval(audio.parameters())
+            audio.eval()
         have = {k for k, _ in nn.utils.tree_flatten(text.parameters())}
         miss = {k for k in have if k not in tw and "lm_head" not in k}
         if miss:
@@ -126,32 +142,57 @@ class WeMMEmbedding:
         # in training mode it falls back to a per-token loop (~5x slower on long image/video inputs).
         text.eval()
         vision.eval()
-        return cls(text, vision, cfg, rope)
+        return cls(text, vision, cfg, rope, audio)
 
     @property
     def _lm(self):
         return self.text.language_model.model if hasattr(self.text, "language_model") else self.text.model
 
     def embed(self, dimension: int | None = None, input_ids=None, pixel_values=None, image_grid_thw=None,
-              pixel_values_videos=None, video_grid_thw=None, **_) -> np.ndarray:
+              pixel_values_videos=None, video_grid_thw=None, audio_feature=None, **_) -> np.ndarray:
+        """One input (from ``Preprocessor``) -> L2-normalised float32 vector (``dimension`` keeps a Matryoshka prefix:
+        64, 128, 256, 512 or 1024)."""
         ids = np.asarray(input_ids, dtype=np.int64)[0]
         if self.embedding_id is not None and int(ids[-1]) != self.embedding_id:
             raise ValueError("the sequence must end with the <embedding> token")
         lm = self._lm
         h = lm.embed_tokens(mx.array(ids[None].astype(np.int32)))
-        pv = pixel_values if pixel_values is not None else pixel_values_videos
-        grid = image_grid_thw if image_grid_thw is not None else video_grid_thw
-        blocks = []
-        if pv is not None:
-            g = np.asarray(grid, dtype=np.int64)
-            feats, _ = self.vision(mx.array(np.asarray(pv, np.float32)).astype(h.dtype), mx.array(g.astype(np.int32)))
-            mask = np.isin(ids, [self.image_id, self.video_id])
+
+        def scatter(h, token, feats, what):
+            mask = ids == token
             if int(mask.sum()) != feats.shape[0]:
-                raise ValueError(f"{int(mask.sum())} vision tokens but {feats.shape[0]} features")
+                raise ValueError(f"{int(mask.sum())} {what} tokens but {feats.shape[0]} features")
             idx = mx.array(np.nonzero(mask)[0].astype(np.int32))
-            h = h.at[0, idx].add(feats.astype(h.dtype) - h[0, idx])
-            for t, gh, gw in g.tolist():
-                blocks += [(1, gh, gw)] * t if pixel_values_videos is not None else [(t, gh, gw)]
+            return h.at[0, idx].add(feats.astype(h.dtype) - h[0, idx])
+
+        images, videos = [], []
+        if pixel_values is not None:
+            g = np.asarray(image_grid_thw, dtype=np.int64).reshape(-1, 3)
+            feats, _ = self.vision(mx.array(np.asarray(pixel_values, np.float32)).astype(h.dtype), mx.array(g.astype(np.int32)))
+            h = scatter(h, self.image_id, feats, "image")
+            images = [tuple(r) for r in g.tolist()]
+        if pixel_values_videos is not None:
+            g = np.asarray(video_grid_thw, dtype=np.int64).reshape(-1, 3)
+            feats, _ = self.vision(mx.array(np.asarray(pixel_values_videos, np.float32)).astype(h.dtype),
+                                   mx.array(g.astype(np.int32)))
+            h = scatter(h, self.video_id, feats, "video")
+            videos = [(1, gh, gw) for t, gh, gw in g.tolist() for _ in range(t)]
+        if audio_feature is not None:
+            if self.audio is None:
+                raise ValueError("these weights have no audio tower (converted by wemm-mlx 0.1); download the current "
+                                 "weights or convert again")
+            a = self.audio(mx.array(np.asarray(audio_feature, np.float32)))
+            h = scatter(h, self.audio_id, a.astype(h.dtype), "audio")
+        # M-RoPE blocks in the order they appear (images and video groups may be interleaved)
+        blocks, i = [], 0
+        while i < len(ids):
+            tok = int(ids[i])
+            if tok == self.image_id or tok == self.video_id:
+                t, gh, gw = (images if tok == self.image_id else videos).pop(0)
+                blocks.append((t, gh, gw))
+                i += t * gh * gw // 4
+            else:
+                i += 1
         self.rope.set_positions(rope_index(ids, blocks, {self.image_id, self.video_id}))
         out = lm(mx.array(ids[None].astype(np.int32)), cache=None, input_embeddings=h)
         v = out[0, -1, : self.output_dim].astype(mx.bfloat16).astype(mx.float32)

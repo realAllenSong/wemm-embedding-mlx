@@ -1,38 +1,54 @@
 {
+  "note": "Measured while another local embedding server used the GPU (load average 4 to 8); on a quiet machine 0.1.0 measured 15 ms a bf16 query and 0.34 s a 1280 px screenshot, and an A/B run of 0.1.0 against this code on the same weights gave the same times within noise.",
   "machine": "arm64",
   "chip": "Apple M3 Max",
   "mlx": "0.32.5",
-  "date": "2026-12-14",
+  "date": "2026-12-15",
   "runs": {
     "bf16": {
-      "load_s": 1.29,
-      "query_ms": 15.4,
-      "image_1280_s": 0.342,
+      "load_s": 1.48,
+      "query_ms": 25.7,
+      "image_1280_s": 0.36,
       "image_tokens": 1006,
-      "window_10s_s": 0.273,
+      "window_10s_s": 0.291,
       "window_tokens": 946,
-      "peak_gb": 2.45,
-      "weights_gb": 1.59
+      "audio_10s_s": 0.13,
+      "audio_tokens": 175,
+      "image_caption_s": 0.363,
+      "clip_with_audio_10s_s": 0.583,
+      "clip_tokens": 1296,
+      "peak_gb": 2.93,
+      "weights_gb": 1.79
     },
     "8bit": {
-      "load_s": 0.45,
-      "query_ms": 10.1,
-      "image_1280_s": 0.327,
+      "load_s": 0.74,
+      "query_ms": 14.9,
+      "image_1280_s": 0.374,
       "image_tokens": 1006,
-      "window_10s_s": 0.27,
+      "window_10s_s": 0.298,
       "window_tokens": 946,
-      "peak_gb": 2.12,
-      "weights_gb": 1.15
+      "audio_10s_s": 0.13,
+      "audio_tokens": 175,
+      "image_caption_s": 0.355,
+      "clip_with_audio_10s_s": 0.592,
+      "clip_tokens": 1296,
+      "peak_gb": 2.65,
+      "weights_gb": 1.35
     },
     "4bit": {
-      "load_s": 0.43,
-      "query_ms": 10.5,
-      "image_1280_s": 0.338,
+      "load_s": 0.65,
+      "query_ms": 11.5,
+      "image_1280_s": 0.377,
       "image_tokens": 1006,
-      "window_10s_s": 0.256,
+      "window_10s_s": 0.285,
       "window_tokens": 946,
-      "peak_gb": 1.95,
-      "weights_gb": 0.92
+      "audio_10s_s": 0.121,
+      "audio_tokens": 175,
+      "image_caption_s": 0.366,
+      "clip_with_audio_10s_s": 0.595,
+      "clip_tokens": 1296,
+      "peak_gb": 2.42,
+      "weights_gb": 1.12
     }
   }
 }

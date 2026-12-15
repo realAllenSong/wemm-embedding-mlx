@@ -1,9 +1,12 @@
-"""wemm-mlx: find pictures and video moments by describing them, embed text/images/video, convert weights.
+"""wemm-mlx: find pictures, video moments and sounds by describing them; embed text, images, video, audio and mixes
+of them; convert weights.
 
     wemm-mlx find "the chart of monthly spending" --in ~/Pictures/Screenshots
     wemm-mlx find "where the octopus logo shows" --in ~/Movies --kind video --json
+    wemm-mlx find "a dog barking" --in ~/Recordings --kind audio
     wemm-mlx index ~/Pictures/Screenshots           # build or refresh the index ahead of time
-    wemm-mlx embed --text "a red bicycle" --image bike.jpg --out vecs.npy
+    wemm-mlx embed --text "a red bicycle" --image bike.jpg --audio bell.m4a --out vecs.npy
+    wemm-mlx embed --clip talk.mp4 --with-audio --mixed '["my bike", {"image": "bike.jpg"}]'
     wemm-mlx download [bf16|8bit|4bit|REPO|FOLDER]
     wemm-mlx convert tencent/WeMM-Embedding-Omni-0.9B out/ [--bits 8]
     wemm-mlx mcp                                    # MCP server on stdio (needs the [mcp] extra)
@@ -27,7 +30,8 @@ def _err(code: str, detail: str, as_json: bool) -> int:
 
 
 def _kinds(k: str) -> tuple:
-    return ("image", "video") if k == "all" else (k,)
+    from .search import KINDS
+    return KINDS if k == "all" else (k,)
 
 
 def _progress(quiet: bool):
@@ -72,7 +76,7 @@ def cmd_find(a) -> int:
             print(f"index: {info['rows']} items ({info['embedded']} new, {len(info['failed'])} failed, "
                   f"{info['seconds']} s)", file=sys.stderr)
     for r in res["results"]:
-        where = f"  {_ts(r['start'])}-{_ts(r['end'])}" if r["kind"] == "video" else ""
+        where = f"  {_ts(r['start'])}-{_ts(r['end'])}" if r["kind"] in ("video", "audio") else ""
         print(f"{r['score']:.3f}  {_show(r['path'])}{where}")
     return 0
 
@@ -91,8 +95,14 @@ def cmd_index(a) -> int:
 def cmd_embed(a) -> int:
     import numpy as np
     from .search import Embedder, SearchError
-    if not (a.text or a.image or a.video):
-        return _err("bad_args", "give --text, --image or --video", a.json)
+    if not (a.text or a.image or a.video or a.audio or a.clip or a.mixed):
+        return _err("bad_args", "give --text, --image, --video, --audio, --clip or --mixed", a.json)
+    mixed = []
+    for m in a.mixed or []:
+        try:
+            mixed.append(json.loads(m))
+        except json.JSONDecodeError as e:
+            return _err("bad_args", f"--mixed must be JSON: {e}", a.json)
     emb = Embedder(a.model)
     rows, labels = [], []
     try:
@@ -104,7 +114,16 @@ def cmd_embed(a) -> int:
             path, _, span = v.partition("@")
             s, _, e = (span or "0-10").partition("-")
             rows.append(emb.window(path, float(s), float(e))); labels.append({"video": path, "start": float(s), "end": float(e)})
-    except (SearchError, OSError) as e:
+        for v in a.audio or []:
+            path, _, span = v.partition("@")
+            s, _, e = span.partition("-")
+            s, e = (float(s), float(e)) if span else (None, None)
+            rows.append(emb.audio(path, s, e)); labels.append({"audio": path, **({"start": s, "end": e} if span else {})})
+        for v in a.clip or []:
+            rows.append(emb.clip(v, a.with_audio)); labels.append({"clip": v, "with_audio": a.with_audio})
+        for parts in mixed:
+            rows.append(emb.message(parts)); labels.append({"mixed": parts})
+    except (SearchError, OSError, ValueError) as e:
         return _err("embed_failed", str(e), a.json)
     m = np.stack(rows)
     if a.dim:
@@ -140,16 +159,20 @@ def cmd_mcp(a) -> int:
 
 
 def parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="wemm-mlx", description="WeMM-Embedding-Omni on Apple silicon (MLX).")
-    p.add_argument("--version", action="version", version=f"wemm-mlx {__version__}")
+    p = argparse.ArgumentParser(prog="wemm-mlx", description="WeMM-Embedding-Omni on Apple silicon (MLX).",
+                                formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--version", action="version",
+                   version=f"wemm-mlx {__version__}\nBased on wemm-embedding-mlx by Zhiyuan Song "
+                           "(https://github.com/realAllenSong/wemm-embedding-mlx). AGPL-3.0; see NOTICE.\n"
+                           "Model: Tencent WeMM-Embedding-Omni (Apache-2.0).")
     p.add_argument("--model", help="model folder, Hugging Face repo, or bf16 / 8bit / 4bit (default: $WEMM_MODEL or bf16)")
     sub = p.add_subparsers(dest="cmd", required=True)
 
-    f = sub.add_parser("find", help="find images and video moments in a folder by description")
+    f = sub.add_parser("find", help="find images, video moments and sounds in a folder by description")
     f.add_argument("query", nargs="?", default="", help="what you are looking for, in any language")
     f.add_argument("--in", dest="folder", required=True, action="append",
                    help="folder to search (read only; indexed on first use); repeat for several folders")
-    f.add_argument("--kind", choices=("all", "image", "video"), default="all")
+    f.add_argument("--kind", choices=("all", "image", "video", "audio"), default="all")
     f.add_argument("--top", type=int, default=10)
     f.add_argument("--no-update", action="store_true", help="search the existing index without looking for new files")
     f.add_argument("--json", action="store_true")
@@ -158,15 +181,22 @@ def parser() -> argparse.ArgumentParser:
 
     i = sub.add_parser("index", help="build or refresh a folder's index")
     i.add_argument("folder")
-    i.add_argument("--kind", choices=("all", "image", "video"), default="all")
+    i.add_argument("--kind", choices=("all", "image", "video", "audio"), default="all")
     i.add_argument("--json", action="store_true")
     i.set_defaults(fn=cmd_index)
 
-    e = sub.add_parser("embed", help="embed texts, images or video windows; prints JSON (vectors or a .npy path)")
+    e = sub.add_parser("embed", help="embed texts, images, video, audio or mixed inputs; prints JSON (vectors or a .npy path)")
     e.add_argument("--text", action="append")
     e.add_argument("--instruction", help="task instruction prepended to every --text (as upstream)")
     e.add_argument("--image", action="append")
-    e.add_argument("--video", action="append", metavar="PATH[@START-END]", help="seconds; default 0-10")
+    e.add_argument("--video", action="append", metavar="PATH[@START-END]",
+                   help="a search window: 1 fps frames, no sound; seconds, default 0-10")
+    e.add_argument("--audio", action="append", metavar="PATH[@START-END]",
+                   help="an audio file (wav, mp3, m4a, flac, ...); whole file up to 360 s unless a span is given")
+    e.add_argument("--clip", action="append", metavar="PATH", help="a whole video as upstream reads it (1 fps, <= 64 frames)")
+    e.add_argument("--with-audio", action="store_true", help="include each --clip's own soundtrack")
+    e.add_argument("--mixed", action="append", metavar="JSON",
+                   help='one input mixing text and media, e.g. \'["caption", {"image": "a.png"}, {"audio": "b.wav"}]\'')
     e.add_argument("--dim", type=int, help="truncate to this many dimensions (Matryoshka) and re-normalise")
     e.add_argument("--out", help="write an (n, d) float32 .npy instead of printing vectors")
     e.add_argument("--json", action="store_true", help=argparse.SUPPRESS)

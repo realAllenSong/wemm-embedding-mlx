@@ -4,8 +4,8 @@ Every number in the README comes from a file here.
 
 | File | What | Rerun |
 | --- | --- | --- |
-| `bench.py` → `results/speed.json` | speed and peak memory per weight variant, public synthetic inputs | `python evals/bench.py DIR_bf16 DIR_8bit DIR_4bit` |
-| `../tests/test_parity.py`, `results/parity.json` | cosine with Tencent's Transformers code on the public fixture `tests/ref.npz` | `WEMM_MODEL=DIR pytest tests` (fixture: `tools/make_ref.py`) |
+| `bench.py` → `results/speed.json` | speed and peak memory per weight variant, public synthetic inputs (query, screenshot, video window, 10 s audio, image + caption, 10 s video with its soundtrack) | `python evals/bench.py DIR_bf16 DIR_8bit DIR_4bit` |
+| `parity.py` → `results/parity.json`, `../tests/test_parity.py` | cosine with Tencent's Transformers code (fp32) on the 16 public synthetic inputs of `tests/fixture_samples.py` (text, image, video, audio, image + text, video + text, video with its own or a separate soundtrack, interleaved messages); the test also checks token ids, pixels and audio features | `python evals/parity.py fp32=DIR bf16=DIR 8bit=DIR 4bit=DIR`; `WEMM_MODEL=DIR pytest tests` (fixture: `tools/make_ref.py`, needs torch) |
 | `results/retrieval.json` | screenshot search (325 images, 130 en+zh queries) and video-moment search (99 windows, 48 queries): every query's rank for every method, plus bootstrap CIs | private data: only the ranks are published |
 | `results/longmemeval.json` | LongMemEval-S, 60 questions (10 per type): per-question hits for WeMM-Embedding-Omni-0.9B and Qwen3-Embedding-0.6B | question ids listed; chat histories chunked by the author's memory tool |
 

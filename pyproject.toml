@@ -1,18 +1,19 @@
 [project]
 name = "wemm-embedding-mlx"
-version = "0.1.0"
-description = "Tencent WeMM-Embedding-Omni on Apple silicon with MLX: find screenshots, photos and video moments by describing them, no PyTorch"
+version = "0.2.0"
+description = "Tencent WeMM-Embedding-Omni on Apple silicon with MLX: text, image, video, audio and mixed inputs; find screenshots, photos, video moments and sounds by describing them, no PyTorch"
 readme = "README.md"
 requires-python = ">=3.10"
-license = "Apache-2.0"
+license = "AGPL-3.0-only"
 license-files = ["LICENSE", "NOTICE", "wemm_mlx/LICENSE-mlx-vlm"]
 authors = [{ name = "realAllenSong" }]
 keywords = ["mlx", "apple-silicon", "embedding", "multimodal", "image-search", "video-search", "semantic-search",
-            "wemm", "qwen3", "mcp", "macos"]
+            "audio-search", "wemm", "qwen3", "whisper", "mcp", "macos"]
 classifiers = [
     "Operating System :: MacOS",
     "Programming Language :: Python :: 3",
     "Topic :: Multimedia :: Graphics",
+    "Topic :: Multimedia :: Sound/Audio",
     "Topic :: Multimedia :: Video",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
     "Topic :: Scientific/Engineering :: Image Recognition",
@@ -24,6 +25,8 @@ dependencies = [
     "numpy",
     "pillow",
     "huggingface_hub",
+    "av>=12",
+    "soundfile>=0.12",
 ]
 
 [project.optional-dependencies]

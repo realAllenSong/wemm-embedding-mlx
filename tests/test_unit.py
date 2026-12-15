@@ -32,9 +32,9 @@ def test_rope_index_image_block_then_text_resumes_after_max():
 
 @pytest.mark.parametrize("h,w", [(100, 100), (1080, 1920), (32, 4000), (3000, 20)])
 def test_smart_resize_keeps_factor_and_bounds(h, w):
-    rh, rw = smart_resize(h, w)
+    rh, rw = smart_resize(h, w, 32, 64 * 32 * 32, 8192 * 32 * 32)       # upstream's image policy
     assert rh % 32 == 0 and rw % 32 == 0
-    assert 4 * 32 * 32 <= rh * rw <= 16384 * 32 * 32
+    assert 64 * 32 * 32 <= rh * rw <= 8192 * 32 * 32
 
 
 @pytest.mark.parametrize("t", [1, 2])
@@ -60,6 +60,10 @@ class FakeEmbedder:
     def window(self, path, s, e):
         self.calls.append((Path(path).name, s))
         return self._vec(int(s) + 1)
+
+    def audio_window(self, path, s, e):
+        self.calls.append((Path(path).name, s))
+        return self._vec(int(s) + 7)
 
     def query(self, text, kind):
         return self._vec(len(text))
@@ -136,7 +140,7 @@ def test_mcp_tools_registered(media, monkeypatch):
     from wemm_mlx import mcp_server
     server = mcp_server.build()
     names = {t.name for t in asyncio.run(server.list_tools())}
-    assert names == {"find_media", "index_folder", "rank_media"}
+    assert names == {"find_media", "index_folder", "rank_media", "compare"}
     monkeypatch.setattr(ms, "embedder", lambda model=None: FakeEmbedder())
     res = mcp_server.find_media(str(media), "a.png", kind="image", top=3)
     assert res["ok"] and res["results"][0]["path"].endswith("a.png")
@@ -162,3 +166,79 @@ def test_hub_prefers_mlx_repo_then_falls_back_to_tencent(monkeypatch, tmp_path):
     assert hub.resolve(str(tmp_path)) == tmp_path                # a local folder is used as is
     monkeypatch.setenv("WEMM_MODEL", str(tmp_path))
     assert hub.resolve() == tmp_path
+
+
+# ------------------------------------------------------------------------------------------------ audio and mixed input
+from wemm_mlx import media as M  # noqa: E402
+from wemm_mlx.preprocess import Preprocessor, _pair_means, _split_audio  # noqa: E402
+
+
+def test_rope_index_image_then_video_groups_in_order():
+    ids = np.array([1] + [9] * 2 + [2] + [8] * 2 + [3] + [8] * 2 + [4])
+    pos = rope_index(ids, [(1, 2, 4), (1, 2, 4), (1, 2, 4)], {8, 9})
+    assert pos[:, 0].tolist() == [0, 0, 0]
+    assert pos[:, 1:3].tolist() == [[1, 1], [1, 1], [1, 2]]
+    assert pos[:, 3].tolist() == [3, 3, 3]                     # text resumes after the block's max
+    assert pos[:, 4:6].tolist() == [[4, 4], [4, 4], [4, 5]]
+    assert pos[:, -1].tolist() == [9, 9, 9]
+
+
+def test_resample_keeps_a_tone_and_length():
+    t = np.arange(44100) / 44100
+    y = M.resample(np.sin(2 * np.pi * 440 * t).astype(np.float32), 44100, 16000)
+    assert y.shape == (16000,)
+    spec = np.abs(np.fft.rfft(y))
+    assert abs(int(np.argmax(spec)) - 440) <= 1
+    assert M.resample(y, 16000, 16000) is y
+
+
+@pytest.mark.parametrize("seconds,chunks", [(0.3, 1), (3, 1), (30, 1), (30.01, 2), (65, 3)])
+def test_whisper_features_chunk_by_30_seconds(seconds, chunks):
+    feats, n = M.whisper_features(np.zeros(int(seconds * 16000), np.float32))
+    assert feats.shape == (chunks, 80, 3000) and feats.dtype == np.float32 and n == 150 * chunks
+
+
+def test_standalone_audio_groups_of_five_seconds():
+    sizes, stamps = Preprocessor._audio_groups(150, 7.0)       # 7 s: 25 + 10 real tokens, 115 padding tokens
+    assert stamps == [0.0, 5.0] and sizes == [25, 125]
+    sizes, stamps = Preprocessor._audio_groups(150, 3.0)
+    assert stamps == [0.0] and sizes == [150]
+
+
+def test_video_timestamps_and_audio_split_follow_upstream():
+    assert _pair_means([0.0, 1.0, 2.0, 3.0, 4.0]) == [0.5, 2.5, 4.0]
+    assert _split_audio(150, 3, 10.0) == [10, 10, 130]          # 2 frames at 1 fps = 2 s = 10 audio tokens
+
+
+def test_audio_encoder_shapes():
+    import mlx.core as mx
+    from wemm_mlx.whisper import AudioEncoder
+    cfg = {"d_model": 32, "num_mel_bins": 80, "max_source_positions": 1500, "encoder_layers": 1,
+           "encoder_attention_heads": 4, "encoder_ffn_dim": 64, "second_per_window": 0.2, "second_stride": 0.2,
+           "qformer_config": {"hidden_size": 32, "num_attention_heads": 4, "intermediate_size": 64,
+                              "num_hidden_layers": 2, "encoder_width": 32, "out_hidden_size": 48, "query_length": 1}}
+    enc = AudioEncoder(cfg)
+    out = enc(mx.zeros((2, 80, 3000)))
+    assert out.shape == (300, 48)
+
+
+def test_audio_files_are_cut_into_ten_second_windows(media, monkeypatch):
+    (media / "talk.m4a").write_bytes(b"\0")
+    (media / "beep.wav").write_bytes(b"\0")
+    monkeypatch.setattr(ms, "audio_duration", lambda p: 21.5 if p.name == "talk.m4a" else 0.4)
+    emb = FakeEmbedder()
+    ix = ms.Index(media)
+    ix.update(lambda: emb, kinds=("audio",))
+    rows = sorted((Path(r["path"]).name, r["start"], r["end"]) for r in ix.items)
+    assert rows == [("beep.wav", 0.0, 0.4), ("talk.m4a", 0.0, 10.0), ("talk.m4a", 10.0, 20.0),
+                    ("talk.m4a", 20.0, 21.5)]
+    assert all(r["kind"] == "audio" for r in ix.items) and ix.file.name.endswith(".v2.npz")
+    hits = ix.search({"audio": FakeEmbedder()._vec(17)}, ("audio",), top=1)
+    assert hits[0]["start"] == 10.0 and hits[0]["path"].endswith("talk.m4a")
+
+
+def test_cli_embed_needs_an_input(capsys):
+    from wemm_mlx import cli
+    assert cli.main(["embed"]) == 2
+    assert json.loads(capsys.readouterr().out)["error"] == "bad_args"
+    assert cli.main(["embed", "--mixed", "[not json"]) == 2

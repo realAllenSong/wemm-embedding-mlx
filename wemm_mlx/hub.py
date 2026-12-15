@@ -1,7 +1,7 @@
 """Where the weights come from.
 
 ``resolve(None)`` picks, in order: ``$WEMM_MODEL`` (a folder or a Hugging Face repo id), the converted MLX weights
-(``Oulasong/WeMM-Embedding-Omni-0.9B-MLX``, 1.7 GB, audio tower removed), and finally Tencent's original repo
+(``Oulasong/WeMM-Embedding-Omni-0.9B-MLX``, 1.8 GB in bf16; 8-bit 1.35 GB, 4-bit 1.12 GB), and finally Tencent's original repo
 (three files, 1.9 GB; the loader reads it directly). Downloads go through ``huggingface_hub`` and its cache, so
 ``HF_ENDPOINT``, ``HF_HOME`` and proxy settings apply as usual. ``$WEMM_MLX_MODELS`` puts the downloads in a folder of
 their own instead (an app that bundles this package can then remove them with the rest of its data).
