@@ -72,6 +72,23 @@ Retrieval on the author's own files (325 screenshots / 130 en+zh queries; 99 vid
 
 Speed on an M3 Max: {speed}. Details and scripts: the GitHub repo's README and `evals/`.
 
+## Measured fit
+
+Which jobs it is worth using for, from paired tests on a Mac (bf16, 95% bootstrap CIs in brackets). Each row compares it with the way the job is usually done today.
+
+| Job | WeMM | Usual way | Verdict |
+|---|---|---|---|
+| Find a screenshot by description (325 images, 130 queries, top 5) | 98.5 [96.2, 100] | OCR text + Qwen3-Embedding: 70.8 | Use it |
+| Find a moment in a video from its frames (99 windows, 48 queries, top 3) | 87.5 [77.1, 95.8] | transcript + Qwen3-Embedding: 68.8 | Use it |
+| Find the shot for a script line in the author's own footage (145 windows, 120 queries, top 3) | 96.7 [93.3, 99.2] | transcript: 50.0 | Use it |
+| Video windows with their soundtrack instead of frames only | 81.2 (moments), 96.7 (shots) | frames only: 87.5, 96.7 | Frames only |
+| Screenshot plus its OCR text as one input | 97.7 | image only: 98.5 | Image only |
+| Find a sound effect by description (157 files, 50 queries, top 5) | 73.0 | file names + Qwen3-Embedding: 96.0 | Not for this |
+| Rank sound effects the way the author picked them blind (16 picks) | 9/16 | CLAP: 10/16 | Not for this |
+| Find a spoken recording by what is said (1,592 clips, top 1) | 96.6 | transcript + Qwen3-Embedding: 100 | Not for this |
+
+In short: use it for anything you search by how it looks. For sound and speech, a transcript or file names did as well or better. Audio still embeds faithfully (see the parity table), and the sound numbers may change with other libraries and queries. The queries for these tests were written by the author after seeing the media, which flatters every arm a little.
+
 ## License
 
 The weights: Apache-2.0, as the original model. This is a Derivative Work of WeMM-Embedding-Omni (Copyright (C) 2026 Tencent);
