@@ -25,8 +25,8 @@ dependencies = [
     "numpy",
     "pillow",
     "huggingface_hub",
-    "av>=12",
-    "soundfile>=0.12",
+    "av==13.1.0",  # upstream pin; av 19 shifts video+soundtrack decoding (cos 0.987)
+    "soundfile==0.13.1",  # upstream pin
 ]
 
 [project.optional-dependencies]
